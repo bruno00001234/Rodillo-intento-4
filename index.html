@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Rodillo Valle</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;font-family:"Avenir Next",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+canvas{display:block;width:100%;height:100%}
+#datos{position:fixed;top:calc(10px + env(safe-area-inset-top));left:16px;right:16px;display:flex;justify-content:space-between;color:#fff;text-shadow:0 1px 4px #0008;font-size:14px;pointer-events:none}
+#datos b{display:block;font-size:34px;font-variant-numeric:tabular-nums}
+#pie{position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;color:#fff;text-shadow:0 1px 3px #000a}
+button{margin:6px;padding:13px 22px;border:0;border-radius:10px;font:600 17px inherit;font-family:inherit;background:#ffd23f;color:#17301f;touch-action:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="datos">
+<div><b id="pot">0</b>watts</div>
+<div><b id="vel">0.0</b>km/h</div>
+<div><b id="dist">0.00</b>km</div>
+<div><b id="tiempo">0:00</b>tiempo</div>
+</div>
+<div id="pie">
+<div id="estado">Conecta tu rodillo, o mantén presionado Probar.</div>
+<button id="conectar">Conectar rodillo</button><button id="probar">Probar sin rodillo</button>
+</div>
+<script>
+const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d');
+let W,H,potencia=0,velocidad=0,metros=0,segundos=0,conectado=false,probando=false,previo=performance.now();
+function ajustar(){const d=devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*d;cv.height=H*d;g.setTransform(d,0,0,d,0,0)}
+addEventListener('resize',ajustar);ajustar();
+
+// curvatura de la carretera según los metros recorridos
+const curva=m=>Math.sin(m/90)*.6+Math.sin(m/37)*.25;
+
+function figura(color,puntos){g.fillStyle=color;g.beginPath();puntos.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.fill()}
+
+function cerros(color,base,alto,frec,avance){
+  const p=[[0,base]];
+  for(let x=0;x<=W+8;x+=8){const u=(x+avance)*frec;p.push([x,base-alto*(.65+.25*Math.sin(u)+.1*Math.sin(u*2.7))])}
+  p.push([W+8,base]);figura(color,p);
+}
+
+function pino(x,y,t){
+  g.fillStyle='#5a3b22';g.fillRect(x-t*.06,y-t*.2,t*.12,t*.2);
+  for(let k=0;k<3;k++){const b=y-t*(.15+k*.22),a=t*(.32-k*.07);figura(k%2?'#24573a':'#1d4a31',[[x-a,b],[x,b-t*.4],[x+a,b]])}
+}
+
+function dibujar(){
+  const h=H*.45, c=curva(metros);
+  const cielo=g.createLinearGradient(0,0,0,h);cielo.addColorStop(0,'#3f8fd2');cielo.addColorStop(1,'#d5eefc');
+  g.fillStyle=cielo;g.fillRect(0,0,W,H);
+  cerros('#7d9bb5',h,H*.2,.006,metros*.3+c*40);
+  cerros('#46745c',h,H*.12,.011,metros*.8+c*90);
+  // lago
+  g.fillStyle='#3d86a8';g.fillRect(0,h,W,H*.07);
+  g.fillStyle='#ffffff55';
+  for(let i=0;i<14;i++)g.fillRect((i*137+metros*2)%W,h+5+(i*7)%(H*.055),24,2);
+  g.fillStyle='#6b9a45';g.fillRect(0,h+H*.07,W,H);
+  // carretera: tramos de lejos a cerca
+  const ini=h+H*.07, centro=t=>W/2+c*W*.35*(1-t)*(1-t), y=t=>ini+(H-ini)*t*t, ancho=t=>W*(.02+.46*t*t);
+  for(let i=0;i<40;i++){
+    const a=i/40,b=(i+1)/40;
+    const franja=Math.floor(metros/4+12/(a+.12))%2;
+    const lado=(m,col)=>figura(col,[[centro(a)-ancho(a)*m,y(a)],[centro(a)+ancho(a)*m,y(a)],[centro(b)+ancho(b)*m,y(b)+1],[centro(b)-ancho(b)*m,y(b)+1]]);
+    lado(1.1,franja?'#fff':'#c8402f');lado(1,'#45484d');
+    if(franja)lado(.025,'#ffd23f');
+  }
+  // pinos que se acercan
+  for(let i=7;i>=0;i--){
+    const n=Math.floor(metros/12)+i, t=(n*12-metros+12)/108;
+    const z=1-t; if(z<0||z>1)continue;
+    const s=n%2?1:-1;
+    pino(centro(z)+s*(ancho(z)*1.35+20*z),y(z),20+H*.32*z*z);
+  }
+  ciclista(W/2,H*.82,Math.min(W,H)/600);
+}
+
+let angulo=0;
+function linea(col,grosor,x1,y1,x2,y2){g.strokeStyle=col;g.lineWidth=grosor;g.lineCap='round';g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()}
+function ciclista(x,y,e){
+  g.save();g.translate(x,y);g.scale(e,e);
+  g.fillStyle='#0004';g.beginPath();g.ellipse(0,72,55,10,0,0,7);g.fill();
+  const p=Math.sin(angulo)*20;
+  linea('#1a2430',17,-15,-35,-27,30+p);linea('#1a2430',17,15,-35,27,30-p);
+  linea('#fff',12,-27,32+p,-27,42+p);linea('#fff',12,27,32-p,27,42-p);
+  linea('#111',13,0,0,0,68);
+  linea('#d62828',8,0,0,0,-45);
+  linea('#d62828',34,0,-48,0,-100);
+  linea('#f1c27d',10,-22,-98,-45,-62);linea('#f1c27d',10,22,-98,45,-62);
+  linea('#222',7,-48,-60,48,-60);
+  g.fillStyle='#ffd23f';g.beginPath();g.arc(0,-135,21,0,7);g.fill();
+  g.restore();
+}
+
+// Bluetooth FTMS: datos de bicicleta
+function leer(ev){
+  const d=ev.target.value, f=d.getUint16(0,true);let i=2;
+  if(!(f&1)){velocidad=d.getUint16(i,true)/100;i+=2}
+  if(f&2)i+=2;
+  if(f&4)i+=2;
+  if(f&8)i+=2;
+  if(f&16)i+=3;
+  if(f&32)i+=2;
+  if(f&64)potencia=d.getInt16(i,true);
+}
+
+$('conectar').onclick=async()=>{
+  if(!navigator.bluetooth){$('estado').textContent='Este navegador no tiene Bluetooth. Abre la página en Bluefy.';return}
+  try{
+    $('estado').textContent='Buscando rodillo…';
+    const disp=await navigator.bluetooth.requestDevice({filters:[{services:['fitness_machine']}]});
+    disp.addEventListener('gattserverdisconnected',()=>{conectado=false;potencia=velocidad=0;$('estado').textContent='Se desconectó el rodillo. Vuelve a conectar.';$('conectar').hidden=false});
+    const srv=await disp.gatt.connect();
+    const car=await (await srv.getPrimaryService('fitness_machine')).getCharacteristic('indoor_bike_data');
+    car.addEventListener('characteristicvaluechanged',leer);
+    await car.startNotifications();
+    conectado=true;$('estado').textContent='Conectado. ¡A pedalear!';
+    $('conectar').hidden=$('probar').hidden=true;
+    if(navigator.wakeLock)navigator.wakeLock.request('screen').catch(()=>{});
+  }catch(err){$('estado').textContent='No se pudo conectar ('+err.message+'). Pedalea para despertarlo e intenta otra vez.'}
+};
+
+const b=$('probar');
+b.onpointerdown=()=>probando=true;
+b.onpointerup=b.onpointerleave=b.onpointercancel=()=>probando=false;
+
+function ciclo(ahora){
+  const dt=Math.min((ahora-previo)/1000,.1);previo=ahora;
+  if(!conectado){
+    potencia=probando?Math.min(potencia+150*dt,250):Math.max(potencia-60*dt,0);
+    velocidad=Math.cbrt(potencia/.3)*3.5;
+  }
+  metros+=velocidad/3.6*dt;
+  if(velocidad>1)segundos+=dt;
+  angulo+=velocidad*dt*.3;
+  dibujar();
+  $('pot').textContent=Math.round(potencia);
+  $('vel').textContent=velocidad.toFixed(1);
+  $('dist').textContent=(metros/1000).toFixed(2);
+  $('tiempo').textContent=Math.floor(segundos/60)+':'+String(Math.floor(segundos%60)).padStart(2,'0');
+  requestAnimationFrame(ciclo);
+}
+requestAnimationFrame(ciclo);
+</script>
+</body>
+</html>
