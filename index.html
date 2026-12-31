@@ -34,38 +34,64 @@ addEventListener('resize',ajustar);ajustar();
 // curvatura de la carretera según los metros recorridos
 const curva=m=>Math.sin(m/90)*.6+Math.sin(m/37)*.25;
 
-function figura(color,puntos){g.fillStyle=color;g.beginPath();puntos.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.fill()}
+// texturas: se crean una sola vez
+function grano(base,motas){
+  const t=document.createElement('canvas');t.width=t.height=128;const x=t.getContext('2d');
+  x.fillStyle=base;x.fillRect(0,0,128,128);
+  for(let i=0;i<900;i++){x.fillStyle=motas[i%motas.length];x.fillRect(Math.random()*128,Math.random()*128,2,2)}
+  return g.createPattern(t,'repeat');
+}
+const pasto=grano('#5f9440',['#79ad4c','#4b7a33','#8dbb55']), asfalto=grano('#45484d',['#55595f','#37393d']);
 
-function cerros(color,base,alto,frec,avance){
-  const p=[[0,base]];
-  for(let x=0;x<=W+8;x+=8){const u=(x+avance)*frec;p.push([x,base-alto*(.65+.25*Math.sin(u)+.1*Math.sin(u*2.7))])}
-  p.push([W+8,base]);figura(color,p);
+function figura(color,puntos){g.fillStyle=color;g.beginPath();puntos.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.fill()}
+function degradado(y1,y2,a,b){const d=g.createLinearGradient(0,y1,0,y2);d.addColorStop(0,a);d.addColorStop(1,b);return d}
+function ovalo(col,x,y,rx,ry){g.fillStyle=col;g.beginPath();g.ellipse(x,y,rx,ry,0,0,7);g.fill()}
+
+function montanas(base,alto,paso,avance,claro,oscuro,nieve){
+  const ini=Math.floor(avance/paso)-1;
+  for(let n=ini;n<ini+W/paso+3;n++){
+    const x=n*paso-avance, a=alto*(.7+.3*Math.abs(Math.sin(n*12.9))), y=base-a, w=paso*.9;
+    figura(degradado(y,base,claro,oscuro),[[x-w,base],[x,y],[x+w,base]]);
+    figura('#00000028',[[x,y],[x+w,base],[x+w*.2,base]]);
+    if(nieve){const k=.28;figura('#f4f8ff',[[x,y],[x+w*k,y+a*k],[x+w*.1,y+a*k*.7],[x,y+a*k*1.1],[x-w*.12,y+a*k*.7],[x-w*k,y+a*k]])}
+  }
 }
 
 function pino(x,y,t){
+  ovalo('#0004',x+t*.22,y,t*.4,t*.07);
   g.fillStyle='#5a3b22';g.fillRect(x-t*.06,y-t*.2,t*.12,t*.2);
-  for(let k=0;k<3;k++){const b=y-t*(.15+k*.22),a=t*(.32-k*.07);figura(k%2?'#24573a':'#1d4a31',[[x-a,b],[x,b-t*.4],[x+a,b]])}
+  for(let k=0;k<3;k++){const b=y-t*(.15+k*.22),a=t*(.32-k*.07),p=b-t*.4;
+    figura('#2c6b45',[[x-a,b],[x,p],[x,b]]);figura('#184029',[[x,b],[x,p],[x+a,b]])}
 }
 
 function dibujar(){
-  const h=H*.45, c=curva(metros);
-  const cielo=g.createLinearGradient(0,0,0,h);cielo.addColorStop(0,'#3f8fd2');cielo.addColorStop(1,'#d5eefc');
-  g.fillStyle=cielo;g.fillRect(0,0,W,H);
-  cerros('#7d9bb5',h,H*.2,.006,metros*.3+c*40);
-  cerros('#46745c',h,H*.12,.011,metros*.8+c*90);
-  // lago
-  g.fillStyle='#3d86a8';g.fillRect(0,h,W,H*.07);
-  g.fillStyle='#ffffff55';
-  for(let i=0;i<14;i++)g.fillRect((i*137+metros*2)%W,h+5+(i*7)%(H*.055),24,2);
-  g.fillStyle='#6b9a45';g.fillRect(0,h+H*.07,W,H);
+  const h=H*.45, c=curva(metros), ini=h+H*.09;
+  g.fillStyle=degradado(0,h,'#2f7cc4','#ffe3b8');g.fillRect(0,0,W,H);
+  // sol y nubes
+  const sol=g.createRadialGradient(W*.78,H*.14,0,W*.78,H*.14,H*.16);
+  sol.addColorStop(0,'#fffbe0');sol.addColorStop(.3,'#ffe27a');sol.addColorStop(1,'#ffe27a00');
+  g.fillStyle=sol;g.fillRect(0,0,W,h);
+  for(let i=0;i<5;i++){const x=((i*293-metros*.15)%(W+200)+W+200)%(W+200)-100,y=H*(.07+(i%3)*.06);
+    for(let k=0;k<3;k++)ovalo('#ffffffb0',x+k*28,y-(k==1?10:0),34,15)}
+  montanas(h,H*.25,W*.22,metros*.3+c*40,'#8fa9c6','#5d7896',true);
+  montanas(h,H*.13,W*.17,metros*.8+c*90,'#5b8a68','#2f5a43');
+  // mar con olas y reflejo del sol
+  g.fillStyle=degradado(h,ini,'#1f6f9c','#43b0bd');g.fillRect(0,h,W,ini-h);
+  const t=performance.now()/600;
+  for(let f=0;f<6;f++){g.strokeStyle='#ffffff66';g.lineWidth=1+f*.3;g.beginPath();
+    for(let x=0;x<=W;x+=12){const y=h+6+f*(ini-h-10)/6+Math.sin(x/(18+f*5)+t+f)*(1+f*.5);x?g.lineTo(x,y):g.moveTo(x,y)}
+    g.stroke();ovalo('#ffe9a088',W*.78+Math.sin(t+f)*6,h+6+f*(ini-h)/6,10+f*6,2)}
+  g.fillStyle='#e8d29a';g.fillRect(0,ini-6,W,8);
+  g.fillStyle=pasto;g.fillRect(0,ini,W,H-ini);
+  g.fillStyle=degradado(ini,H,'#ffffff30','#00000055');g.fillRect(0,ini,W,H-ini);
   // carretera: tramos de lejos a cerca
-  const ini=h+H*.07, centro=t=>W/2+c*W*.35*(1-t)*(1-t), y=t=>ini+(H-ini)*t*t, ancho=t=>W*(.02+.46*t*t);
+  const centro=t=>W/2+c*W*.35*(1-t)*(1-t), y=t=>ini+(H-ini)*t*t, ancho=t=>W*(.02+.46*t*t);
   for(let i=0;i<40;i++){
     const a=i/40,b=(i+1)/40;
     const franja=Math.floor(metros/4+12/(a+.12))%2;
     const lado=(m,col)=>figura(col,[[centro(a)-ancho(a)*m,y(a)],[centro(a)+ancho(a)*m,y(a)],[centro(b)+ancho(b)*m,y(b)+1],[centro(b)-ancho(b)*m,y(b)+1]]);
-    lado(1.1,franja?'#fff':'#c8402f');lado(1,'#45484d');
-    if(franja)lado(.025,'#ffd23f');
+    lado(1.18,'#0003');lado(1.1,franja?'#fff':'#c8402f');lado(1,asfalto);
+    if(franja){lado(.025,'#ffd23f');lado(.9,'#ffffff0c')}
   }
   // pinos que se acercan
   for(let i=7;i>=0;i--){
@@ -81,7 +107,7 @@ let angulo=0;
 function linea(col,grosor,x1,y1,x2,y2){g.strokeStyle=col;g.lineWidth=grosor;g.lineCap='round';g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()}
 function ciclista(x,y,e){
   g.save();g.translate(x,y);g.scale(e,e);
-  g.fillStyle='#0004';g.beginPath();g.ellipse(0,72,55,10,0,0,7);g.fill();
+  ovalo('#0003',22,74,70,14);ovalo('#0006',0,72,36,8);
   const p=Math.sin(angulo)*20;
   linea('#1a2430',17,-15,-35,-27,30+p);linea('#1a2430',17,15,-35,27,30-p);
   linea('#fff',12,-27,32+p,-27,42+p);linea('#fff',12,27,32-p,27,42-p);
@@ -110,7 +136,7 @@ $('conectar').onclick=async()=>{
   if(!navigator.bluetooth){$('estado').textContent='Este navegador no tiene Bluetooth. Abre la página en Bluefy.';return}
   try{
     $('estado').textContent='Buscando rodillo…';
-    const disp=await navigator.bluetooth.requestDevice({filters:[{services:['fitness_machine']}]});
+    const disp=await navigator.bluetooth.requestDevice({acceptAllDevices:true,optionalServices:['fitness_machine']});
     disp.addEventListener('gattserverdisconnected',()=>{conectado=false;potencia=velocidad=0;$('estado').textContent='Se desconectó el rodillo. Vuelve a conectar.';$('conectar').hidden=false});
     const srv=await disp.gatt.connect();
     const car=await (await srv.getPrimaryService('fitness_machine')).getCharacteristic('indoor_bike_data');
